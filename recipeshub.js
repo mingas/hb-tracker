@@ -430,13 +430,22 @@ function allList(grid){
 
 /* Coming back from a recipe: same filters, same number of cards, same place. */
 function savePlace(){
-  try{ sessionStorage.setItem(KEY, JSON.stringify({ st:state, have:have, shown:shown, y:window.pageYOffset })); }catch(e){}
+  try{ sessionStorage.setItem(KEY, JSON.stringify({ st:state, have:have, shown:shown, y:window.pageYOffset, at:Date.now() })); }catch(e){}
 }
 function readPlace(){
   try{
     var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
-    if(!nav || nav.type !== "back_forward") return null;
-    return JSON.parse(sessionStorage.getItem(KEY));
+    var saved = JSON.parse(sessionStorage.getItem(KEY));
+    if(!nav || !saved) return null;
+    if(nav.type === "back_forward") return saved;
+    /* The "Back to recipes" link on a recipe page is an ordinary link, so the
+       browser calls it a new visit. Someone who came from a recipe within the
+       last half hour gets their place back too. A link with ?have= always wins. */
+    var from = document.referrer ? new URL(document.referrer) : null;
+    if(nav.type === "navigate" && from && from.origin === location.origin &&
+       /^\/recipes\/[^\/]+/.test(from.pathname) && !location.search && !location.hash &&
+       Date.now() - (saved.at || 0) < 18e5) return saved;
+    return null;
   }catch(e){ return null; }
 }
 
