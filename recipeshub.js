@@ -185,6 +185,20 @@ function css(){
   ".rh-card.rx-ready .rx-have{color:#2E6642}"+
   ".rx-miss{font-size:13.5px;line-height:1.55;color:#6B7280;margin:0}"+
   ".rx-miss b{color:#41556E;font-weight:600}"+
+  ".rh-more{text-align:center;margin:30px 0 0}"+
+  ".rh-more-n{font-size:14px;color:#6B6455;margin:0 0 12px}"+
+  ".rh-more-b{border:1px solid #12294A;background:#fff;color:#12294A;font:inherit;font-size:15px;"+
+    "font-weight:600;padding:11px 26px;border-radius:999px;cursor:pointer;transition:background-color .15s,color .15s}"+
+  ".rh-more-b:hover{background:#12294A;color:#fff}"+
+  ".rh-more-b:focus-visible{outline:2px solid #C09A4E;outline-offset:2px}"+
+  ".rh-az{margin:34px 0 0;border-top:1px solid #E7E1D4;padding:16px 0 0;text-align:left}"+
+  ".rh-az summary{cursor:pointer;font-size:15px;font-weight:600;color:#12294A;padding:6px 0}"+
+  ".rh-az ul{list-style:none;margin:12px 0 0;padding:0;columns:3;column-gap:32px}"+
+  ".rh-az li{margin:0;padding:5px 0;font-size:14.5px;line-height:1.45;break-inside:avoid}"+
+  ".rh-az a{color:#41556E;text-decoration:none}"+
+  ".rh-az a:hover{color:#12294A;text-decoration:underline}"+
+  "@media screen and (max-width:960px){.rh-az ul{columns:2}}"+
+  "@media screen and (max-width:560px){.rh-az ul{columns:1}.rh-az li{padding:8px 0}}"+
   "#rh-count .rx-ok{color:#2E6642}"+
   "#rh-count .rx-out{color:#8A8270;font-weight:400}"+
   "@media screen and (max-width:960px){"+
@@ -243,7 +257,7 @@ function buildFinder(){
     finder.classList.add("rx-show"); open.classList.add("rx-hide"); q.focus();
   });
   document.getElementById("rx-clear").addEventListener("click", function(){
-    have = []; render(); q.focus();
+    have = []; shown = STEP; render(); q.focus();
   });
   q.addEventListener("input", openAc);
   q.addEventListener("focus", openAc);
@@ -306,8 +320,8 @@ function onKey(e){
   else if(e.key === "Escape"){ closeAc(); }
   else if(e.key === "Backspace" && !q.value && have.length){ del(have[have.length-1]); }
 }
-function add(t){ if(!t || have.indexOf(t) > -1) return; have.push(t); q.value = ""; closeAc(); render(); }
-function del(t){ have = have.filter(function(x){ return x !== t; }); render(); }
+function add(t){ if(!t || have.indexOf(t) > -1) return; have.push(t); q.value = ""; closeAc(); shown = STEP; render(); }
+function del(t){ have = have.filter(function(x){ return x !== t; }); shown = STEP; render(); }
 
 function typePlaceholder(){
   if(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -366,13 +380,79 @@ function schema(){
   document.head.appendChild(el);
 }
 
+/* ----------------------------- show more ----------------------------- */
+/* 48 fills whole rows whether the grid shows 4, 3, 2 or 1 across. Filters and
+   the finder always work on the full catalogue; only the drawing is limited. */
+var STEP = 48, shown = STEP, queue = [], more = null, KEY = "rxHubPlace";
+
+function paint(grid, list){
+  queue = list;
+  var n = Math.min(shown, list.length), f = document.createDocumentFragment();
+  for(var i = 0; i < n; i++) f.appendChild(card(list[i].r, list[i].m, i));
+  grid.appendChild(f);
+  moreBar(grid);
+}
+function moreBar(grid){
+  if(!more){
+    more = document.createElement("div");
+    more.className = "rh-more";
+    more.innerHTML = '<p class="rh-more-n" aria-live="polite"></p><button type="button" class="rh-more-b"></button>';
+    grid.parentNode.insertBefore(more, grid.nextSibling);
+    more.querySelector("button").addEventListener("click", function(){
+      var from = Math.min(shown, queue.length), f = document.createDocumentFragment();
+      shown = Math.min(from + STEP, queue.length);
+      for(var i = from; i < shown; i++) f.appendChild(card(queue[i].r, queue[i].m, i));
+      grid.appendChild(f);
+      moreBar(grid);
+      var first = grid.children[from];
+      if(first) first.focus({preventScroll:true});   // keyboard users carry on from the first new card
+    });
+  }
+  var n = Math.min(shown, queue.length), left = queue.length - n;
+  more.style.display = left > 0 ? "" : "none";
+  more.querySelector("p").textContent = "Showing " + n + " of " + queue.length + " recipes";
+  more.querySelector("button").textContent = "Show " + Math.min(STEP, left) + " more";
+}
+function hideMore(){ queue = []; if(more) more.style.display = "none"; }
+
+/* A plain list of every recipe, folded away. It costs no photos, and it keeps
+   an ordinary link to each recipe on the page: search engines do not press
+   buttons, so without it the older recipes would lose their link from here. */
+function allList(grid){
+  if(document.getElementById("rh-az")) return;
+  var d = document.createElement("details"); d.className = "rh-az"; d.id = "rh-az";
+  d.innerHTML = "<summary>All " + R.length + " recipes, A to Z</summary><ul>" +
+    R.slice().sort(function(a,b){ return a.n.localeCompare(b.n); }).map(function(r){
+      return '<li><a href="/recipes/' + esc(r.s) + '">' + esc(r.n) + "</a></li>"; }).join("") + "</ul>";
+  var after = more || grid;
+  after.parentNode.insertBefore(d, after.nextSibling);
+}
+
+/* Coming back from a recipe: same filters, same number of cards, same place. */
+function savePlace(){
+  try{ sessionStorage.setItem(KEY, JSON.stringify({ st:state, have:have, shown:shown, y:window.pageYOffset })); }catch(e){}
+}
+function readPlace(){
+  try{
+    var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+    if(!nav || nav.type !== "back_forward") return null;
+    return JSON.parse(sessionStorage.getItem(KEY));
+  }catch(e){ return null; }
+}
+
 /* ------------------------------ render ------------------------------ */
-function card(r, m){
+/* loading must be set BEFORE src. With src first the browser starts the
+   download at once, so every photo on the page was fetched on arrival. */
+function card(r, m, i){
   var a = document.createElement("a");
   a.className = "rh-card" + (m && !m.missing.length ? " rx-ready" : "");
   a.href = "/recipes/" + r.s;
   var im = document.createElement("img");
-  im.className = "rh-img"; im.src = r.p; im.alt = r.a;
+  im.className = "rh-img"; im.alt = r.a;
+  im.setAttribute("loading", i < 3 ? "eager" : "lazy");
+  im.setAttribute("decoding", "async");
+  if(i === 0) im.setAttribute("fetchpriority","high");
+  im.src = r.p;
   a.appendChild(im);
 
   var b = document.createElement("div"); b.className = "rh-body";
@@ -443,6 +523,7 @@ function render(){
   if(!out.length){
     count.textContent = "Nothing matches those filters.";
     if(empty) empty.style.display = "";
+    hideMore();
     return;
   }
   if(empty) empty.style.display = "none";
@@ -451,16 +532,10 @@ function render(){
   if(!have.length){
     var all = state.goal === "all" && state.meal === "all" && state.time === "all";
     count.innerHTML = all
-      ? "Showing all <b>" + out.length + "</b> recipes" +
+      ? "<b>" + out.length + "</b> recipes" +
         (TAGS.length ? ' <span class="rx-out">\u00b7 add what you have, above, to sort by what you can cook</span>' : "")
-      : "Showing <b>" + out.length + "</b> of " + R.length + " recipes";
-    out.forEach(function(r, i){
-      var a = card(r, null);
-      var im = a.querySelector("img");
-      im.setAttribute("loading", i < 3 ? "eager" : "lazy");
-      if(i === 0) im.setAttribute("fetchpriority","high");
-      grid.appendChild(a);
-    });
+      : "<b>" + out.length + "</b> of " + R.length + " recipes match";
+    paint(grid, out.map(function(r){ return { r:r, m:null }; }));
     return;
   }
 
@@ -519,13 +594,7 @@ function render(){
     (lead.length ? "<b>" + lead.join(" · ") + "</b> — " : "") + body +
     (note ? ' <span class="rx-out">· ' + note + "</span>" : "");
 
-  sc.forEach(function(o, i){
-    var a = card(o.r, o);
-    var im = a.querySelector("img");
-    im.setAttribute("loading", i < 3 ? "eager" : "lazy");
-    if(i === 0) im.setAttribute("fetchpriority","high");
-    grid.appendChild(a);
-  });
+  paint(grid, sc.map(function(o){ return { r:o.r, m:o }; }));
 }
 
 /* ------------------------------ init ------------------------------ */
@@ -534,6 +603,14 @@ function init(){
   if(!f || !R.length) return;
   css();
   schema();
+
+  var place = readPlace();
+  if(place && place.st){
+    [["goal",GOALS],["meal",MEALS],["time",TIMES]].forEach(function(g){   // only values that still exist
+      if(g[1].some(function(o){ return o[0] === place.st[g[0]]; })) state[g[0]] = place.st[g[0]]; });
+    if(Array.isArray(place.have)) have = place.have.filter(function(t){ return TAGS.indexOf(t) > -1; });
+    shown = Math.max(STEP, Math.min(parseInt(place.shown, 10) || STEP, R.length));
+  }
 
   f.innerHTML = "";
   var bar = document.createElement("div"); bar.className = "rh-bar";
@@ -548,12 +625,12 @@ function init(){
       c.setAttribute("aria-pressed","false"); });
     b.setAttribute("aria-pressed","true");
     state.goal = b.getAttribute("data-v");
-    render();
+    shown = STEP; render();
   });
   f.addEventListener("change", function(e){
     var s = e.target.closest(".rh-sel"); if(!s) return;
     state[s.getAttribute("data-g")] = s.value;
-    render();
+    shown = STEP; render();
   });
 
   buildFinder();
@@ -571,6 +648,16 @@ function init(){
   }catch(e){}
 
   render();
+  var grid = document.getElementById("rh-grid");
+  if(grid) allList(grid);
+  if(place && place.y > 0){
+    try{ history.scrollRestoration = "manual"; }catch(e){}
+    window.scrollTo(0, place.y);
+    window.addEventListener("load", function(){ if(Math.abs(window.pageYOffset - place.y) > 40 && !place.moved) window.scrollTo(0, place.y); });
+    ["wheel","touchstart","keydown"].forEach(function(ev){
+      window.addEventListener(ev, function(){ place.moved = true; }, {passive:true, once:true}); });
+  }
+  window.addEventListener("pagehide", savePlace);
 }
 
 if(document.readyState === "loading"){ document.addEventListener("DOMContentLoaded", init); }
